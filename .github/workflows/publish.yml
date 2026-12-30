@@ -50,7 +50,8 @@ jobs:
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version is on npm already"
             else
-              npm publish "$f" --access public
+              # ./ : npm reads a relative path with a slash (packages/x.tgz) as a GitHub repository
+              npm publish "./$f" --access public
             fi
           done
       - name: Publish the release

@@ -1,10 +1,9 @@
 name: Release
 
 # The npm packages of a version (docs/release.md): react-native-lintel and its prebuilt addons
-# (scripts/prebuilt.mjs), as .tgz files on the draft GitHub release of the tag. Linux and Windows
-# build here. macOS builds on a Mac of ours (scripts/release-mac.sh) while this repository is
-# private, since GitHub's macOS minutes cost ten times Linux's. The Publish workflow puts the
-# packages on npm when all of them are there.
+# (scripts/prebuilt.mjs), as .tgz files on the draft GitHub release of the tag, each built and
+# loaded on its own platform. The Publish workflow puts the packages on npm when all of them are
+# there.
 on:
   push:
     tags: ['v*']
@@ -59,7 +58,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-22.04, ubuntu-22.04-arm, windows-2025, windows-11-arm]
+        runner:
+          [ubuntu-22.04, ubuntu-22.04-arm, windows-2025, windows-11-arm, macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
     # A WPE build that is not in the cache takes most of it (Linux arm64: several hours).
     timeout-minutes: 360

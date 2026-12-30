@@ -139,7 +139,7 @@ const isRuntimeFile = (path) => {
   return isNative(head)
 }
 
-const copyPackages = (names, appDir, keepFile) => {
+const copyPackages = (names, appDir) => {
   const requireFromHost = createRequire(join(hostDir, 'package.json'))
   const packageDir = (name, from) => {
     try {
@@ -160,7 +160,7 @@ const copyPackages = (names, appDir, keepFile) => {
     cpSync(dir, join(appDir, 'node_modules', name), {
       recursive: true,
       dereference: true,
-      filter: (path) => keepFile(name, relative(dir, path)) && isRuntimeFile(path),
+      filter: isRuntimeFile,
     })
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     const fromPkg = createRequire(join(dir, 'package.json'))
@@ -226,10 +226,10 @@ const isBase = (name) =>
  * @param {string} [options.installer] The full installer for the feed ('appimage', 'nsis' or
  *   'zip': the one this build made).
  * @param {string[]} [options.externals] More packages that stay outside the bundles.
- * @param {(name: string, path: string) => boolean} [options.keepExternalFile] Whether a file or
- *   folder of a package that is copied (an external or a dependency of one) goes into the app:
- *   the package's name and the path in it. For example, to leave out its builds for other
- *   systems. By default every file that runs.
+ * @param {(context: { appDir: string, platform: string, arch: string }) => void | Promise<void>}
+ *   [options.afterAppFolder] Called when the app folder has all its files, before they are
+ *   indexed and signed (app.pack) and put into the executable and installers: the app can add,
+ *   change or delete files there (for example a native package's builds for other systems).
  * @param {object} [options.modules] The app's own module folders (moduleSourceUrlPlugin):
  *   `roots` (name → folder) and `workers` (the worker files in them, each a pack entry).
  */
@@ -249,7 +249,7 @@ export async function buildPack({
   feed,
   installer,
   externals: appExternals = [],
-  keepExternalFile = () => true,
+  afterAppFolder,
   modules = {},
 }) {
   const bundleDir = join(outDir, `${product.name}.app`)
@@ -325,7 +325,6 @@ export async function buildPack({
   copyPackages(
     [...NATIVE_EXTERNALS, ...appExternals].filter((n) => !n.includes('*')),
     appDir,
-    keepExternalFile,
   )
 
   const bootPath = join(hostDir, 'src/pack/boot.cjs')
@@ -345,6 +344,7 @@ export async function buildPack({
   // what a release ships; a build for `node boot.cjs` runs on the build machine's GStreamer).
   if (sea && process.platform === 'win32') bundleGstreamerWindows(appDir)
   if (sea && process.platform === 'darwin') bundleGstreamerMac(bundleDir, appDir)
+  await afterAppFolder?.({ appDir, platform: process.platform, arch: process.arch })
 
   // --- The pack: index, blobs, signature over their SHA-256 (§12.3) ---
 

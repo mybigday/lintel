@@ -525,7 +525,7 @@ Requirements:
 
 - Node 24 (packs need the exact Node of the build, §12.4). GStreamer 1.20 or newer.
 - Linux: GTK 3, GStreamer (base, good, bad, libav; `gstreamer1.0-nice` for WebRTC), OpenSSL 3, `libgles2`. Ubuntu 22.04 is the oldest system that the WPE build (§11.11) targets. The addon links GTK 3, GStreamer and OpenSSL from the system.
-- Windows and macOS: a release carries GStreamer's official runtime (§12.9). No minimum OS version is set yet.
+- Windows and macOS: a release carries GStreamer's official runtime (§12.9). macOS 12 or newer (the prebuilt addon's deployment target, as Electron's); no minimum Windows version is set yet.
 
 **Linux libraries picked at run time.** The addon links no web engine. The first web view loads one with dlopen: our WPE build in `lib/` next to the addon, else the system's `libWPEWebKit-2.0.so.1` with `libWPEBackend-fdo-1.0.so.1`, else `libwebkit2gtk-4.1.so.0`, else `libwebkit2gtk-4.0.so.37`. `LINTEL_WEBVIEW_ENGINE=wpe` or `webkitgtk` forces one. The log says which engine and why. Without any, each web view reports `onError` and the rest of the app runs. `webkitgtk-6.0` is the GTK 4 API and cannot load next to GTK 3.
 

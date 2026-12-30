@@ -41,6 +41,9 @@ const cargoArgs = [
   ...args.filter((a) => !flags.includes(a)),
 ]
 const env = { ...process.env }
+// The oldest macOS the addon runs on (as Electron's). Without it the C/C++ and Rust code would
+// need the build machine's macOS.
+if (process.platform === 'darwin') env.MACOSX_DEPLOYMENT_TARGET ??= '12.0'
 if (args.includes('--prebuilt')) {
   env.LINTEL_PREBUILT = '1'
   delete env.LINTEL_PACK_PUBLIC_KEY

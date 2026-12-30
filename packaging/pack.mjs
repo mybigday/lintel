@@ -139,6 +139,24 @@ const isRuntimeFile = (path) => {
   return isNative(head)
 }
 
+// The builds of a package for other systems: folders named by an OS, as `prebuilds/<os>-<arch>`
+// (prebuildify; `darwin-x64+arm64` for several) or `<os>/<arch>/` (onnxruntime-node). The app
+// runs only on the system that packs it.
+const OSES = new Set(['aix', 'android', 'darwin', 'freebsd', 'linux', 'openbsd', 'sunos', 'win32'])
+const ARCHES = new Set(['arm', 'arm64', 'ia32', 'loong64', 'ppc64', 'riscv64', 's390x', 'x64'])
+const isOtherSystem = (path) => {
+  const parts = path.split(sep)
+  return parts.some((part, i) => {
+    const [os, arches] = part.split('-', 2)
+    if (!OSES.has(os)) return false
+    if (os !== process.platform) return true
+    // A file can have the name too: `linux-x64.node`
+    if (arches) return !arches.split('.')[0].split('+').includes(process.arch)
+    const next = parts[i + 1]
+    return ARCHES.has(next) && next !== process.arch
+  })
+}
+
 const copyPackages = (names, appDir) => {
   const requireFromHost = createRequire(join(hostDir, 'package.json'))
   const packageDir = (name, from) => {
@@ -160,7 +178,7 @@ const copyPackages = (names, appDir) => {
     cpSync(dir, join(appDir, 'node_modules', name), {
       recursive: true,
       dereference: true,
-      filter: isRuntimeFile,
+      filter: (path) => !isOtherSystem(relative(dir, path)) && isRuntimeFile(path),
     })
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     const fromPkg = createRequire(join(dir, 'package.json'))

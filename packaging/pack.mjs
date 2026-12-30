@@ -139,7 +139,7 @@ const isRuntimeFile = (path) => {
   return isNative(head)
 }
 
-const copyPackages = (names, appDir) => {
+const copyPackages = (names, appDir, filter) => {
   const requireFromHost = createRequire(join(hostDir, 'package.json'))
   const packageDir = (name, from) => {
     try {
@@ -160,7 +160,12 @@ const copyPackages = (names, appDir) => {
     cpSync(dir, join(appDir, 'node_modules', name), {
       recursive: true,
       dereference: true,
-      filter: isRuntimeFile,
+      filter: (path) => {
+        const included = isRuntimeFile(path)
+        if (!filter) return included
+        const inPackage = relative(dir, path).split(sep).join('/')
+        return filter({ path: inPackage, from: 'package', package: name, included })
+      },
     })
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     const fromPkg = createRequire(join(dir, 'package.json'))
@@ -226,8 +231,48 @@ const isBase = (name) =>
  * @param {string} [options.installer] The full installer for the feed ('appimage', 'nsis' or
  *   'zip': the one this build made).
  * @param {string[]} [options.externals] More packages that stay outside the bundles.
+ * @param {(file: PackFile) => boolean} [options.filter] Whether a file goes into the app: a
+ *   bundle output (a pack entry or an asset) or a file of a copied package. Return `included`
+ *   to keep Lintel's choice. Every file of the app folder is in the pack's index, so a file
+ *   that is not wanted must stay out of the folder (or be deleted in `afterAppFolder`).
+ * @param {PackHooks} [options.hooks] Calls at each stage of the build, as electron-builder's.
  * @param {object} [options.modules] The app's own module folders (moduleSourceUrlPlugin):
  *   `roots` (name → folder) and `workers` (the worker files in them, each a pack entry).
+ */
+/**
+ * A file that can go into the app (buildPack's `filter`).
+ *
+ * @typedef {object} PackFile
+ * @property {string} path With `/`: in the bundle output (`from: 'bundle'`), or in the package
+ *   (`from: 'package'`; a folder too: false leaves out all of it).
+ * @property {'bundle' | 'package'} from
+ * @property {string} [package] The package's name, for `from: 'package'`.
+ * @property {boolean} included Lintel's choice: true for bundle outputs; for a package, its
+ *   files that run (binaries, JS, JSON, files with a native header), not its sources and docs.
+ */
+
+/**
+ * The hooks of buildPack. Each one gets the context `{ platform, arch, version, product, outDir,
+ * appDir }` and the fields of its stage, and may be async; an error stops the build.
+ *
+ * @typedef {object} PackHooks
+ * @property {(context: object & { buildDir: string }) => unknown} [afterBundle] The app's bundles
+ *   and module entries are in `buildDir` (a scratch folder), before they are compiled to
+ *   bytecode and their assets are copied into the app folder.
+ * @property {(context: object) => unknown} [afterAppFolder] The app folder has all its files
+ *   (assets, copied packages, the addon, the GStreamer runtime), before they are indexed and
+ *   signed (app.pack) and put into the executable and installers: the app can add, change or
+ *   delete files there (for example a native package's builds for other systems). As
+ *   electron-builder's `afterPack`.
+ * @property {(context: object & { exePath: string }) => unknown} [afterExecutable] With `sea`:
+ *   the single executable is made, before the release signs it and the installers take it.
+ * @property {(context: object & { bundleDir: string }) => unknown} [afterSign] With `mac`: the
+ *   bundle is signed and notarized, before the zip and the disk image.
+ * @property {(context: object & { path: string, kind: 'appimage' | 'nsis' | 'zip' | 'dmg' }) =>
+ *   unknown} [afterArtifact] Each installer or archive, after `signInstaller`, before the feed
+ *   takes its hash.
+ * @property {(context: object & { result: object }) => unknown} [afterAll] At the end, with the
+ *   feed written: `result` is what buildPack returns.
  */
 export async function buildPack({
   outDir,
@@ -245,6 +290,8 @@ export async function buildPack({
   feed,
   installer,
   externals: appExternals = [],
+  filter,
+  hooks = {},
   modules = {},
 }) {
   const bundleDir = join(outDir, `${product.name}.app`)
@@ -259,6 +306,17 @@ export async function buildPack({
     : process.platform === 'darwin'
       ? join(bundleDir, 'Contents/Resources/app')
       : join(outDir, 'resources/app')
+  // The hooks' context (PackHooks)
+  const hook = (name, more) =>
+    hooks[name]?.({
+      platform: process.platform,
+      arch: process.arch,
+      version,
+      product,
+      outDir,
+      appDir,
+      ...more,
+    })
   const addonPath = resolveAddon()
   // The loader's settings (§12.10): in the executable (signed), or next to boot.cjs.
   const bootConfig = { appVersion: version, updates: product.updates, feed: product.feed }
@@ -284,6 +342,7 @@ export async function buildPack({
     plugins: [moduleSourceUrlPlugin({ pack: true, roots: modules.roots })],
     ...packOptions(buildDir),
   })
+  await hook('afterBundle', { buildDir })
 
   // 'feed': the last release in this channel's feed (product.feed).
   const previous = readPrevious(
@@ -294,6 +353,7 @@ export async function buildPack({
   let offset = 0
   for (const file of walk(buildDir)) {
     const name = relative(buildDir, file).split(sep).join('/')
+    if (filter && !filter({ path: name, from: 'bundle', included: true })) continue
     if (!isEntry(file)) {
       // Assets: next to the pack, at the place their lintel-app:/// URIs name.
       mkdirSync(dirname(join(appDir, name)), { recursive: true })
@@ -320,6 +380,7 @@ export async function buildPack({
   copyPackages(
     [...NATIVE_EXTERNALS, ...appExternals].filter((n) => !n.includes('*')),
     appDir,
+    filter,
   )
 
   const bootPath = join(hostDir, 'src/pack/boot.cjs')
@@ -339,6 +400,7 @@ export async function buildPack({
   // what a release ships; a build for `node boot.cjs` runs on the build machine's GStreamer).
   if (sea && process.platform === 'win32') bundleGstreamerWindows(appDir)
   if (sea && process.platform === 'darwin') bundleGstreamerMac(bundleDir, appDir)
+  await hook('afterAppFolder')
 
   // --- The pack: index, blobs, signature over their SHA-256 (§12.3) ---
 
@@ -392,24 +454,28 @@ export async function buildPack({
     // An ad-hoc signature, so that the build runs on this Mac; the release signs it for real.
     if (process.platform === 'darwin') execFileSync('codesign', ['--sign', '-', exePath])
     console.log(`executable: ${exePath}${osSigned ? ' (binaries: os-signed)' : ''}`)
+    await hook('afterExecutable', { exePath })
   }
 
   let appImage = null
   if (withAppImage) {
     if (!sea) throw new Error('appImage needs sea')
     appImage = buildAppImage({ outDir, buildDir, product, version })
+    await hook('afterArtifact', { path: appImage, kind: 'appimage' })
   }
   let nsis = null
   if (withNsis) {
     if (!sea) throw new Error('nsis needs sea')
     nsis = await buildNsis({ outDir, buildDir, product, version })
     if (signInstaller) await signInstaller(nsis)
+    await hook('afterArtifact', { path: nsis, kind: 'nsis' })
   }
   let macZip = null
   let dmg = null
   if (withMac) {
     if (!sea || process.platform !== 'darwin') throw new Error('mac needs sea, on macOS')
     await signMacBundle({ bundleDir, entitlements: product.entitlements })
+    await hook('afterSign', { bundleDir })
     const artifact = (ext) =>
       join(
         dirname(outDir),
@@ -417,6 +483,8 @@ export async function buildPack({
       )
     macZip = zipMacBundle(bundleDir, artifact('zip'))
     dmg = dmgMacBundle(bundleDir, artifact('dmg'), product.name)
+    await hook('afterArtifact', { path: macZip, kind: 'zip' })
+    await hook('afterArtifact', { path: dmg, kind: 'dmg' })
     console.log(`macOS: ${macZip}, ${dmg}`)
   }
   rmSync(buildDir, { recursive: true, force: true })
@@ -428,7 +496,9 @@ export async function buildPack({
     const installerPath = { appimage: appImage, nsis, zip: macZip }[installer] ?? installer
     writeFeed({ feed, appDir, files, baseId, version, installer: installerPath, key })
   }
-  return { appDir, exePath, appImage, nsis, macZip, dmg }
+  const result = { appDir, exePath, appImage, nsis, macZip, dmg }
+  await hook('afterAll', { result })
+  return result
 }
 
 // --- The single executable (§12.9): this Node with boot.cjs as its main script ---

@@ -1,0 +1,137 @@
+name: Code Scan
+on:
+  pull_request:
+  schedule:
+    # Weekly whole-repository scan (pull requests report only the issues they add).
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  OPENGREP_VERSION: 2.2.0
+  OPENGREP_SHA256: c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74
+  ZIZMOR_VERSION: 1.33.1
+  CARGO_DENY_VERSION: 0.22.3
+  CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+
+jobs:
+  # Opengrep scans the code, zizmor GitHub Actions, and cargo-deny the Rust dependencies. One report
+  # has the results of all of them. A pull request fails only on the issues that it adds
+  # (scripts/code-scan-report.cjs).
+  code-scan:
+    runs-on: ubuntu-latest
+    name: Code scanning
+    timeout-minutes: 90 # A pull request needs a few minutes, the weekly scan much longer.
+    permissions:
+      contents: read
+      pull-requests: write # Report comment. Also gives this access to Dependabot pull requests.
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # A pull request run checks out the merge commit. Its first parent is the base.
+          fetch-depth: 2
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.13
+      - name: Prepare the scan
+        run: |
+          mkdir -p code-scan-results "$RUNNER_TEMP/bin" "$RUNNER_TEMP/base"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git archive HEAD^1 .github native | tar -x -C "$RUNNER_TEMP/base"
+          fi
+      # The scan steps below do not stop the job. The report has an error for a missing result.
+      - name: Opengrep
+        continue-on-error: true
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/opengrep" \
+            "https://github.com/opengrep/opengrep/releases/download/v$OPENGREP_VERSION/opengrep_linux_x86"
+          echo "$OPENGREP_SHA256  $RUNNER_TEMP/bin/opengrep" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/bin/opengrep"
+          base=
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=$(git rev-parse HEAD^1); fi
+          scripts/opengrep-scan.sh "$PWD/code-scan-results/opengrep.json" "$base"
+      - name: zizmor
+        continue-on-error: true
+        run: |
+          scan() {
+            pipx run "zizmor==$ZIZMOR_VERSION" --offline --no-exit-codes --format=json-v1 \
+              --config "$GITHUB_WORKSPACE/.github/zizmor.yml" .github
+          }
+          scan > code-scan-results/zizmor.json
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            (cd "$RUNNER_TEMP/base" && scan) > code-scan-results/zizmor.base.json
+          fi
+      - name: cargo-deny
+        continue-on-error: true
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet HEAD^1 HEAD -- native/Cargo.lock native/deny.toml; then
+            echo "This pull request does not change the Rust dependencies"
+            exit 0
+          fi
+          # A failed step must not look like a skipped one: the empty file gives a report error.
+          touch code-scan-results/cargo-deny.jsonl
+          name="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cargo-deny.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 \
+            "$name/cargo-deny"
+          # The exit code is not 0 when there are issues. The results are on stderr.
+          scan() {
+            cargo-deny --format json --locked --config native/deny.toml \
+              --manifest-path "$1/Cargo.toml" check advisories licenses sources 2> "$2" || true
+          }
+          scan native code-scan-results/cargo-deny.jsonl
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            scan "$RUNNER_TEMP/base/native" code-scan-results/cargo-deny.base.jsonl
+          fi
+      - name: Generate report
+        id: report
+        env:
+          URL_BASE: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.head_ref || github.ref_name }}"
+          SCAN_SCOPE: ${{ github.event_name == 'pull_request' && 'changed' || 'full' }}
+        run: |
+          exit_code=0
+          node scripts/code-scan-report.cjs code-scan-results > SAST-report.md || exit_code=$?
+          cat SAST-report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "exit-code=$exit_code" >> "$GITHUB_OUTPUT"
+      - name: Save the report and the results
+        uses: actions/upload-artifact@v7
+        with:
+          name: code-scan-report
+          path: |
+            SAST-report.md
+            code-scan-results/
+          retention-days: 90
+      # A pull request from a fork gets a read-only token: it cannot comment. Its report is in the job
+      # summary (above).
+      - name: Minimize previous
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: int128/hide-comment-action@3694ca0d4d3b95bd8c90cfff0d37c7aded497b28 # v1.80.0
+        with:
+          starts-with: "# Security issues"
+      - name: Comment PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: thollander/actions-comment-pull-request@65f9e5c9a1f2cd378bd74b2e057c9736982a8e74 # v3.0.1
+        with:
+          file-path: SAST-report.md
+      - name: Check the result
+        env:
+          EXIT_CODE: ${{ steps.report.outputs.exit-code }}
+        run: |
+          case "$EXIT_CODE" in
+            0) ;;
+            1) echo "::error::This pull request adds security issues. See the report comment or the job summary." ;;
+            *) echo "::error::A scan tool gave no result. See the report and the step logs." ;;
+          esac
+          exit "$EXIT_CODE"

@@ -1,0 +1,139 @@
+name: Lintel's build dependencies
+description: >-
+  What the addon (native/) builds and links against. Linux: the distribution's packages
+  (Ubuntu 22.04 or newer) and clang 18, which Skia needs to build from source. Windows and macOS:
+  GStreamer's official build (the MSVC packages; the macOS framework), whose libraries can
+  be moved, so a release carries them (packaging/gstreamer-runtime.mjs), and the tools of Skia's
+  build from source. Sets PKG_CONFIG_PATH and PATH for GStreamer. An app that uses the prebuilt
+  addon sets build to false: then only what it runs and ships with.
+
+inputs:
+  build:
+    description: >-
+      false: no build tools or development packages (an app on the prebuilt addon).
+    default: 'true'
+  runtime:
+    description: >-
+      Linux: also what the tests run with (Xvfb, GLES, the GStreamer plugins, WebKitGTK).
+      false: only what the build needs (a release build).
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Distribution packages and clang 18
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
+        RUNTIME: ${{ inputs.runtime }}
+      run: |
+        sudo apt-get update
+        if [ "$BUILD" = true ]; then
+          # The runner's libunwind-14-dev conflicts with libunwind-dev, which GStreamer needs.
+          sudo apt-get remove -y libunwind-14-dev || true
+          packages="build-essential clang pkg-config libgtk-3-dev libssl-dev
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev"
+        else
+          # What the addon links against.
+          packages="libgtk-3-0 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0
+            libgstreamer-plugins-bad1.0-0"
+        fi
+        if [ "$RUNTIME" = true ]; then
+          packages="$packages xvfb libwebkit2gtk-4.1-0 libgles2 gstreamer1.0-plugins-good
+            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-nice"
+        fi
+        sudo apt-get install -y $packages
+        [ "$BUILD" = true ] || exit 0
+        # Skia (built from source) needs clang 16 or newer (C++20 aggregate init with
+        # parentheses); 22.04 has up to clang 15. clang 18 from LLVM's apt repository.
+        if ! command -v clang-18 >/dev/null; then
+          wget -qO "$RUNNER_TEMP/llvm.sh" https://apt.llvm.org/llvm.sh
+          sudo bash "$RUNNER_TEMP/llvm.sh" 18
+        fi
+        echo "CLANGCC=clang-18" >> "$GITHUB_ENV"
+        echo "CLANGCXX=clang++-18" >> "$GITHUB_ENV"
+    - name: GStreamer (the official MSVC packages, runtime and development)
+      if: runner.os == 'Windows' && runner.arch == 'X64'
+      # 1.26 is the last release with MSI packages; it installs to Program Files.
+      shell: pwsh
+      run: |
+        $v = '1.26.10'
+        $base = "https://gstreamer.freedesktop.org/data/pkg/windows/$v/msvc"
+        foreach ($p in "gstreamer-1.0-msvc-x86_64-$v.msi", "gstreamer-1.0-devel-msvc-x86_64-$v.msi") {
+          $file = Join-Path $env:RUNNER_TEMP $p
+          Invoke-WebRequest "$base/$p" -OutFile $file
+          Invoke-WebRequest "$base/$p.sha256sum" -OutFile "$file.sha256sum"
+          $want = ((Get-Content "$file.sha256sum" -Raw).Trim() -split '\s+')[0]
+          $got = (Get-FileHash $file -Algorithm SHA256).Hash
+          if ($got -ne $want) { throw "${p}: SHA-256 $got, expected $want" }
+          $r = Start-Process msiexec -ArgumentList '/i', "`"$file`"", '/qn', 'ADDLOCAL=ALL' -Wait -PassThru
+          if ($r.ExitCode -ne 0) { throw "${p}: msiexec exited with $($r.ExitCode)" }
+        }
+    - name: GStreamer (the official MSVC installer, runtime and development)
+      if: runner.os == 'Windows' && runner.arch == 'ARM64'
+      # The first release with an ARM64 build is 1.28, whose installer is Inno Setup, not MSI.
+      shell: pwsh
+      run: |
+        $v = '1.28.10'
+        $p = "gstreamer-1.0-msvc-arm64-$v.exe"
+        $file = Join-Path $env:RUNNER_TEMP $p
+        $base = "https://gstreamer.freedesktop.org/data/pkg/windows/$v/msvc"
+        Invoke-WebRequest "$base/$p" -OutFile $file
+        Invoke-WebRequest "$base/$p.sha256sum" -OutFile "$file.sha256sum"
+        $want = ((Get-Content "$file.sha256sum" -Raw).Trim() -split '\s+')[0]
+        $got = (Get-FileHash $file -Algorithm SHA256).Hash
+        if ($got -ne $want) { throw "${p}: SHA-256 $got, expected $want" }
+        $r = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+          '/ALLUSERS', '/TYPE=devel', '/DIR=C:\gstreamer\1.0\msvc_arm64' -Wait -PassThru
+        if ($r.ExitCode -ne 0) { throw "${p}: the installer exited with $($r.ExitCode)" }
+    - name: GStreamer's folder
+      if: runner.os == 'Windows'
+      shell: bash
+      run: | # zizmor: ignore[github-env] -- fixed install folders, nothing from outside
+        for d in "/c/Program Files/gstreamer/1.0/msvc_x86_64" /c/gstreamer/1.0/msvc_x86_64 \
+          /c/gstreamer/1.0/msvc_arm64; do
+          if [ -d "$d/bin" ]; then dir="$d"; break; fi
+        done
+        test -n "$dir"
+        echo "GStreamer: $dir"
+        echo "PKG_CONFIG_PATH=$(cygpath -w "$dir/lib/pkgconfig")" >> "$GITHUB_ENV"
+        cygpath -w "$dir/bin" >> "$GITHUB_PATH"
+    - name: The other build dependencies
+      if: runner.os == 'Windows' && inputs.build == 'true'
+      # Skia from source: clang-cl from C:\Program Files\LLVM, which must be as new as the
+      # runner's MSVC STL wants (Visual Studio 18: Clang 22 or newer), and Git long paths for its
+      # third-party checkouts.
+      shell: bash
+      run: |
+        git config --global core.longpaths true
+        choco upgrade -y --no-progress llvm
+        "/c/Program Files/LLVM/bin/clang-cl.exe" --version
+        choco install -y --no-progress pkgconfiglite
+    - name: GStreamer (the official framework) and the build tools
+      if: runner.os == 'macOS'
+      # Not Homebrew's GStreamer, and not into /Library (self-hosted macOS runners can be shared
+      # machines): scripts/gstreamer-mac.sh unpacks it into the user's cache, kept between runs.
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
+      run: | # zizmor: ignore[github-env] -- fixed install folders, nothing from outside
+        # ninja from its release, not Homebrew: Homebrew has no bottle for a pre-release macOS.
+        # Only a Skia build from source needs it (when our prebuilt does not download).
+        if [ "$BUILD" = true ] && ! command -v ninja >/dev/null; then
+          ninja_dir="$HOME/.cache/lintel-ninja/1.13.2"
+          if [ ! -x "$ninja_dir/ninja" ]; then
+            mkdir -p "$ninja_dir"
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/ninja-mac.zip" \
+              https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip
+            echo "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b  $RUNNER_TEMP/ninja-mac.zip" |
+              shasum -a 256 -c
+            unzip -oq "$RUNNER_TEMP/ninja-mac.zip" -d "$ninja_dir"
+          fi
+          echo "$ninja_dir" >> "$GITHUB_PATH"
+        fi
+        root=$(bash "$GITHUB_ACTION_PATH/../../../scripts/gstreamer-mac.sh")
+        echo "GSTREAMER_FRAMEWORK=$root" >> "$GITHUB_ENV"
+        echo "PKG_CONFIG_PATH=$root/lib/pkgconfig" >> "$GITHUB_ENV"
+        # Its bin/ has pkg-config too.
+        echo "$root/bin" >> "$GITHUB_PATH"

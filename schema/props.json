@@ -1,0 +1,544 @@
+{
+  "$comment": "Single source of the prop ids shared by the JS encoder and the Rust decoder (§3.2). Append only. id = index + 1.",
+  "valueTags": {
+    "null": 0,
+    "number": 1,
+    "string": 2,
+    "color": 3,
+    "percent": 4,
+    "transform": 5,
+    "bool": 6,
+    "auto": 7
+  },
+  "transformKinds": [
+    "translateX",
+    "translateY",
+    "scale",
+    "scaleX",
+    "scaleY",
+    "rotate",
+    "rotateZ",
+    "rotateX",
+    "rotateY"
+  ],
+  "nodeTypes": [
+    "View",
+    "Text",
+    "RawText",
+    "Image",
+    "Video",
+    "Lottie",
+    "Svg",
+    "ScrollView",
+    "TextInput",
+    "Rive",
+    "WebView",
+    "GlView"
+  ],
+  "ops": [
+    "CREATE",
+    "SET_PROPS",
+    "SET_TEXT",
+    "APPEND_CHILD",
+    "INSERT_BEFORE",
+    "REMOVE_CHILD",
+    "DELETE",
+    "SET_ROOT_CHILD"
+  ],
+  "events": [
+    "LAYOUT",
+    "TEXT_LAYOUT",
+    "POINTER",
+    "IMAGE",
+    "VIDEO",
+    "ANIM_FINISHED",
+    "FRAME",
+    "CLOSE",
+    "LOTTIE",
+    "SCROLL",
+    "TEXT_INPUT",
+    "RIVE",
+    "WEB",
+    "WHEEL", "RTC", "KEYBOARD", "CONTEXT_MENU", "FOCUS"
+  ],
+  "props": [
+    {
+      "name": "width",
+      "type": "dimension"
+    },
+    {
+      "name": "height",
+      "type": "dimension"
+    },
+    {
+      "name": "minWidth",
+      "type": "dimension"
+    },
+    {
+      "name": "maxWidth",
+      "type": "dimension"
+    },
+    {
+      "name": "minHeight",
+      "type": "dimension"
+    },
+    {
+      "name": "maxHeight",
+      "type": "dimension"
+    },
+    {
+      "name": "flex",
+      "type": "number"
+    },
+    {
+      "name": "flexGrow",
+      "type": "number"
+    },
+    {
+      "name": "flexShrink",
+      "type": "number"
+    },
+    {
+      "name": "flexBasis",
+      "type": "dimension"
+    },
+    {
+      "name": "flexDirection",
+      "type": "enum"
+    },
+    {
+      "name": "flexWrap",
+      "type": "enum"
+    },
+    {
+      "name": "justifyContent",
+      "type": "enum"
+    },
+    {
+      "name": "alignItems",
+      "type": "enum"
+    },
+    {
+      "name": "alignSelf",
+      "type": "enum"
+    },
+    {
+      "name": "alignContent",
+      "type": "enum"
+    },
+    {
+      "name": "position",
+      "type": "enum"
+    },
+    {
+      "name": "top",
+      "type": "dimension"
+    },
+    {
+      "name": "right",
+      "type": "dimension"
+    },
+    {
+      "name": "bottom",
+      "type": "dimension"
+    },
+    {
+      "name": "left",
+      "type": "dimension"
+    },
+    {
+      "name": "start",
+      "type": "dimension"
+    },
+    {
+      "name": "end",
+      "type": "dimension"
+    },
+    {
+      "name": "margin",
+      "type": "dimension"
+    },
+    {
+      "name": "marginTop",
+      "type": "dimension"
+    },
+    {
+      "name": "marginRight",
+      "type": "dimension"
+    },
+    {
+      "name": "marginBottom",
+      "type": "dimension"
+    },
+    {
+      "name": "marginLeft",
+      "type": "dimension"
+    },
+    {
+      "name": "marginHorizontal",
+      "type": "dimension"
+    },
+    {
+      "name": "marginVertical",
+      "type": "dimension"
+    },
+    {
+      "name": "padding",
+      "type": "dimension"
+    },
+    {
+      "name": "paddingTop",
+      "type": "dimension"
+    },
+    {
+      "name": "paddingRight",
+      "type": "dimension"
+    },
+    {
+      "name": "paddingBottom",
+      "type": "dimension"
+    },
+    {
+      "name": "paddingLeft",
+      "type": "dimension"
+    },
+    {
+      "name": "paddingHorizontal",
+      "type": "dimension"
+    },
+    {
+      "name": "paddingVertical",
+      "type": "dimension"
+    },
+    {
+      "name": "borderWidth",
+      "type": "number"
+    },
+    {
+      "name": "borderTopWidth",
+      "type": "number"
+    },
+    {
+      "name": "borderRightWidth",
+      "type": "number"
+    },
+    {
+      "name": "borderBottomWidth",
+      "type": "number"
+    },
+    {
+      "name": "borderLeftWidth",
+      "type": "number"
+    },
+    {
+      "name": "aspectRatio",
+      "type": "number"
+    },
+    {
+      "name": "display",
+      "type": "enum"
+    },
+    {
+      "name": "overflow",
+      "type": "enum"
+    },
+    {
+      "name": "gap",
+      "type": "number"
+    },
+    {
+      "name": "rowGap",
+      "type": "number"
+    },
+    {
+      "name": "columnGap",
+      "type": "number"
+    },
+    {
+      "name": "direction",
+      "type": "enum"
+    },
+    {
+      "name": "backgroundColor",
+      "type": "color"
+    },
+    {
+      "name": "borderColor",
+      "type": "color"
+    },
+    {
+      "name": "borderRadius",
+      "type": "number"
+    },
+    {
+      "name": "borderTopLeftRadius",
+      "type": "number"
+    },
+    {
+      "name": "borderTopRightRadius",
+      "type": "number"
+    },
+    {
+      "name": "borderBottomRightRadius",
+      "type": "number"
+    },
+    {
+      "name": "borderBottomLeftRadius",
+      "type": "number"
+    },
+    {
+      "name": "opacity",
+      "type": "number"
+    },
+    {
+      "name": "transform",
+      "type": "transform"
+    },
+    {
+      "name": "zIndex",
+      "type": "number"
+    },
+    {
+      "name": "pointerEvents",
+      "type": "enum"
+    },
+    {
+      "name": "color",
+      "type": "color"
+    },
+    {
+      "name": "fontFamily",
+      "type": "string"
+    },
+    {
+      "name": "fontSize",
+      "type": "number"
+    },
+    {
+      "name": "fontWeight",
+      "type": "string"
+    },
+    {
+      "name": "fontStyle",
+      "type": "enum"
+    },
+    {
+      "name": "lineHeight",
+      "type": "number"
+    },
+    {
+      "name": "letterSpacing",
+      "type": "number"
+    },
+    {
+      "name": "textAlign",
+      "type": "enum"
+    },
+    {
+      "name": "textDecorationLine",
+      "type": "enum"
+    },
+    {
+      "name": "numberOfLines",
+      "type": "number"
+    },
+    {
+      "name": "ellipsizeMode",
+      "type": "enum"
+    },
+    {
+      "name": "source",
+      "type": "string"
+    },
+    {
+      "name": "resizeMode",
+      "type": "enum"
+    },
+    {
+      "name": "tintColor",
+      "type": "color"
+    },
+    {
+      "name": "paused",
+      "type": "bool"
+    },
+    {
+      "name": "muted",
+      "type": "bool"
+    },
+    {
+      "name": "volume",
+      "type": "number"
+    },
+    {
+      "name": "loop",
+      "type": "bool"
+    },
+    {
+      "name": "progressUpdateInterval",
+      "type": "number"
+    },
+    {
+      "name": "onLayout",
+      "type": "bool"
+    },
+    {
+      "name": "onTextLayout",
+      "type": "bool"
+    },
+    { "name": "onHover", "type": "bool" },
+    { "name": "onWheel", "type": "bool" },
+    {
+      "name": "nativeID",
+      "type": "string"
+    },
+    {
+      "name": "borderTopColor",
+      "type": "color"
+    },
+    {
+      "name": "borderRightColor",
+      "type": "color"
+    },
+    {
+      "name": "borderBottomColor",
+      "type": "color"
+    },
+    {
+      "name": "borderLeftColor",
+      "type": "color"
+    },
+    {
+      "name": "shadowColor",
+      "type": "color"
+    },
+    {
+      "name": "shadowOpacity",
+      "type": "number"
+    },
+    {
+      "name": "shadowRadius",
+      "type": "number"
+    },
+    {
+      "name": "shadowOffsetX",
+      "type": "number"
+    },
+    {
+      "name": "shadowOffsetY",
+      "type": "number"
+    },
+    {
+      "name": "animationJson",
+      "type": "string"
+    },
+    {
+      "name": "speed",
+      "type": "number"
+    },
+    {
+      "name": "autoPlay",
+      "type": "bool"
+    },
+    {
+      "name": "svgXml",
+      "type": "string"
+    },
+    {
+      "name": "horizontal",
+      "type": "bool"
+    },
+    {
+      "name": "scrollEnabled",
+      "type": "bool"
+    },
+    {
+      "name": "selectionStart",
+      "type": "number"
+    },
+    {
+      "name": "selectionEnd",
+      "type": "number"
+    },
+    {
+      "name": "editable",
+      "type": "bool"
+    },
+    {
+      "name": "multiline",
+      "type": "bool"
+    },
+    {
+      "name": "selectionColor",
+      "type": "color"
+    },
+    {
+      "name": "cursorColor",
+      "type": "color"
+    },
+    {
+      "name": "text",
+      "type": "string"
+    },
+    {
+      "name": "mostRecentEventCount",
+      "type": "number"
+    },
+    {
+      "name": "placeholder",
+      "type": "string"
+    },
+    {
+      "name": "placeholderTextColor",
+      "type": "color"
+    },
+    {
+      "name": "maxLength",
+      "type": "number"
+    },
+    {
+      "name": "secureTextEntry",
+      "type": "bool"
+    },
+    {
+      "name": "blurOnSubmit",
+      "type": "bool"
+    },
+    {
+      "name": "networkCaching",
+      "type": "number"
+    },
+    {
+      "name": "videoAspectRatio",
+      "type": "number"
+    },
+    {
+      "name": "riveSource",
+      "type": "string"
+    },
+    {
+      "name": "webConfig",
+      "type": "string"
+    },
+    {
+      "name": "linearGradient",
+      "type": "string"
+    },
+    {
+      "name": "blurRadius",
+      "type": "number"
+    },
+    {
+      "name": "imageFilter",
+      "type": "string"
+    },
+    {
+      "name": "backdropFilter",
+      "type": "string"
+    },
+    {
+      "name": "glContext",
+      "type": "number"
+    }
+  ]
+}

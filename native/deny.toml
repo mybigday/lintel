@@ -1,0 +1,39 @@
+# Checked by the Code Scan workflow (.github/workflows/code-scan.yml).
+# Run it locally:
+#   cargo deny --manifest-path native/Cargo.toml check --config native/deny.toml \
+#     advisories licenses sources
+
+[advisories]
+# Report an unmaintained crate only when a workspace crate depends on it directly.
+unmaintained = "workspace"
+yanked = "warn"
+
+[licenses]
+# Licenses that permit commercial use without a duty to publish our source code.
+# MPL-2.0 is file-level copyleft: only changes to the crate itself must be published.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-1-Clause",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+
+[licenses.private]
+# The lintel crate is not published on crates.io.
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

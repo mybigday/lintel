@@ -1,0 +1,7 @@
+native/target/
+*.node
+native/third_party/
+.pack-keys/
+node_modules/
+native/lib/
+prebuilt/

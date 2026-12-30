@@ -1,0 +1,7 @@
+# Our prebuilt Skia binaries (github.com/mybigday/skia-binaries): rust-skia publishes none with
+# skottie for Windows and macOS, and none for our feature set on Linux. skia-bindings fills in
+# {tag} (its version) and {key} (rust-skia's commit, the target and the features). When the
+# release has no archive for the key, it builds Skia from source (about 40 minutes on Windows):
+# after a skia-safe upgrade, run that repository's workflow for the new version.
+[env]
+SKIA_BINARIES_URL = "https://github.com/mybigday/skia-binaries/releases/download/{tag}/skia-binaries-{key}.tar.gz"

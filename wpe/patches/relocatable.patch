@@ -1,0 +1,71 @@
+Find the helper processes and the injected bundle next to libWPEWebKit, so the
+build runs from any folder (the app ships it in lib/ next to the addon). Without
+this, WebKit looks only in the folders compiled in (PKGLIBEXECDIR, PKGLIBDIR).
+
+--- a/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
++++ b/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
+@@ -27,6 +27,7 @@
+ #include "config.h"
+ #include "ProcessExecutablePath.h"
+ 
++#include <dlfcn.h>
+ #include <glib.h>
+ #include <wtf/FileSystem.h>
+ 
+@@ -60,6 +61,21 @@
+     }
+ #endif
+ 
++    // Lintel: a bundled (relocated) build keeps the helper processes in a
++    // directory named like PKGLIBEXECDIR next to this library.
++    static String bundledDirectory = [] {
++        Dl_info info;
++        if (!dladdr(reinterpret_cast<void*>(&findWebKitProcess), &info) || !info.dli_fname)
++            return String();
++        auto libraryDirectory = FileSystem::parentPath(FileSystem::stringFromFileSystemRepresentation(info.dli_fname));
++        return FileSystem::pathByAppendingComponent(libraryDirectory, FileSystem::pathFileName(FileSystem::stringFromFileSystemRepresentation(PKGLIBEXECDIR)));
++    }();
++    if (!bundledDirectory.isNull()) {
++        String processPath = FileSystem::pathByAppendingComponent(bundledDirectory, processName);
++        if (FileSystem::fileExists(processPath))
++            return processPath;
++    }
++
+     return FileSystem::pathByAppendingComponent(FileSystem::stringFromFileSystemRepresentation(PKGLIBEXECDIR), processName);
+ }
+ 
+--- a/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
+@@ -20,6 +20,8 @@
+ #include "config.h"
+ #include "WebKitWebContext.h"
+ 
++#include <dlfcn.h>
++
+ #include "APIAutomationClient.h"
+ #include "APIInjectedBundleClient.h"
+ #include "APIProcessPoolConfiguration.h"
+@@ -347,6 +349,23 @@
+     if (bundleDirectory && g_file_test(bundleDirectory, G_FILE_TEST_IS_DIR))
+         return bundleDirectory;
+ 
++    // Lintel: a bundled (relocated) build keeps the bundle in a directory named
++    // like PKGLIBDIR next to this library.
++    static const CString bundledPath = [] {
++        Dl_info info;
++        if (!dladdr(reinterpret_cast<void*>(&injectedBundleDirectory), &info) || !info.dli_fname)
++            return CString();
++        GUniquePtr<char> libraryDirectory(g_path_get_dirname(info.dli_fname));
++        GUniquePtr<char> name(g_path_get_basename(PKGLIBDIR));
++        GUniquePtr<char> directory(g_build_filename(libraryDirectory.get(), name.get(), "injected-bundle", nullptr));
++        if (!g_file_test(directory.get(), G_FILE_TEST_IS_DIR))
++            return CString();
++        GUniquePtr<char> path(g_strconcat(directory.get(), G_DIR_SEPARATOR_S, nullptr));
++        return CString(path.get());
++    }();
++    if (!bundledPath.isNull())
++        return bundledPath.data();
++
+     static const char* injectedBundlePath = PKGLIBDIR G_DIR_SEPARATOR_S "injected-bundle" G_DIR_SEPARATOR_S;
+     return injectedBundlePath;
+ }

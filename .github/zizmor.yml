@@ -1,0 +1,9 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Tags of GitHub and of our own organization are trusted. Pin all others to a commit.
+        actions/*: ref-pin
+        github/*: ref-pin
+        mybigday/*: ref-pin
+        "*": hash-pin

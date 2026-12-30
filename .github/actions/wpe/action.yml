@@ -1,0 +1,41 @@
+name: Lintel's WPE WebKit build
+description: >-
+  The WPE WebKit build that a Linux app ships in lib/ next to the addon (wpe/,
+  docs/design.md §11.11), for this runner's architecture. From the cache, which changes only
+  with wpe/; else built here (Ubuntu 22.04, about 3 CPU-hours). Needs clang 18 first (the
+  build-deps action). Sets LINTEL_WPE_DIR for scripts/build-native.mjs.
+
+inputs:
+  root:
+    description: Lintel's folder in the repository, when Lintel is not at its root.
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v6.1.0
+      with:
+        path: ${{ runner.temp }}/lintel-wpe/package
+        key: lintel-wpe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/wpe/**', inputs.root)) }}
+    - name: Build WPE WebKit
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: |
+        sudo apt-get install -y $(bash "$ROOT/wpe/build.sh" --apt)
+        # Each compile job takes up to about 2 GB of memory.
+        mem_jobs=$(( $(awk '/MemTotal/ { print $2 }' /proc/meminfo) / 2500000 ))
+        export J=$(( mem_jobs < $(nproc) ? mem_jobs : $(nproc) ))
+        J=$(( J < 1 ? 1 : J ))
+        echo "compile jobs: $J"
+        bash "$ROOT/wpe/build.sh" "$RUNNER_TEMP/lintel-wpe"
+        # The cache keeps only the package; the sources and the build folder are large.
+        rm -rf "$RUNNER_TEMP/lintel-wpe/build" "$RUNNER_TEMP/lintel-wpe/src"
+    - shell: bash
+      run: | # zizmor: ignore[github-env] -- a fixed folder, nothing from outside
+        dir="$RUNNER_TEMP/lintel-wpe/package/lintel-wpe"
+        test -f "$dir/lib/libWPEWebKit-2.0.so.1"
+        du -sh "$dir/lib"
+        echo "LINTEL_WPE_DIR=$dir" >> "$GITHUB_ENV"

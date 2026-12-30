@@ -1,0 +1,89 @@
+[package]
+name = "lintel"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[features]
+default = []
+# GStreamer video. Needs the GStreamer development packages, 1.20 or newer.
+video = ["dep:gst", "dep:gst-app", "dep:gst-video", "dep:gst-allocators", "dep:rxing"]
+# WebRTC (react-native-webrtc) on GStreamer webrtcbin. Needs the GStreamer
+# plugins-bad development package (gstreamer-webrtc-1.0) and libnice.
+webrtc = ["video", "dep:gst-webrtc", "dep:gst-sdp", "dep:base64"]
+# The Rive C++ runtime (the Rive component). Needs `node scripts/fetch-rive.mjs` first.
+rive = []
+# Web views (react-native-webview): wry on Windows and macOS (WebView2, WKWebView).
+# Linux loads its engine at run time, so it needs no build dependency: WPE WebKit drawn into
+# the scene (our build in lib/ next to the addon, or the system's), else WebKitGTK 4.1 or 4.0
+# over it (src/webview.rs).
+webview = ["dep:wry"]
+# The winit platform loop also on Linux (in place of GTK), to build and test it there.
+winit = []
+
+[dependencies]
+napi = { version = "3", default-features = false, features = ["napi8"] }
+napi-derive = "3"
+# No PDF backend (a default feature): the host does not write PDFs.
+skia-safe = { version = "0.159", default-features = false, features = ["binary-cache", "embed-icudtl", "jpeg", "gl", "textlayout", "skottie", "svg"] }
+winit = "0.30"
+glutin = "0.32"
+# GL functions per context for WebGL (GLView, Scene3D).
+glow = "0.18"
+raw-window-handle = "0.6"
+crossbeam-channel = "0.5"
+# The system clipboard (X11, Wayland with data-control, macOS, Windows). Text only.
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+serde_json = "1"
+# App pack signatures (pack.rs): Ed25519 over the SHA-256 of the pack.
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+sha2 = "0.11"
+# Grapheme clusters for TextInput editing (words come from the paragraph's ICU breaks).
+unicode-segmentation = "1.12"
+# OS TLS stack (OpenSSL, SChannel, Security.framework) and the system trust store.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
+gst = { package = "gstreamer", version = "0.25", features = ["v1_20"], optional = true }
+gst-app = { package = "gstreamer-app", version = "0.25", features = ["v1_20"], optional = true }
+gst-video = { package = "gstreamer-video", version = "0.25", features = ["v1_20"], optional = true }
+gst-allocators = { package = "gstreamer-allocators", version = "0.25", features = ["v1_20"], optional = true }
+gst-webrtc = { package = "gstreamer-webrtc", version = "0.25", features = ["v1_20"], optional = true }
+gst-sdp = { package = "gstreamer-sdp", version = "0.25", features = ["v1_20"], optional = true }
+base64 = { version = "0.23", optional = true }
+# Camera barcode reading (ZXing port, pure Rust, so the same on every OS). No image crate.
+rxing = { version = "0.9", default-features = false, features = ["decoders", "multi_barcode_readers", "full_barcode_format_support", "encoding_rs"], optional = true }
+serialport = { version = "4.10.1", default-features = false }
+
+# The web views on Windows and macOS (Linux loads its engine itself: src/webview.rs).
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = "0.15"
+wry = { version = "0.58", default-features = false, features = ["os-webview"], optional = true }
+
+# The window's software path when GL does not start (src/soft_present.rs).
+[target.'cfg(windows)'.dependencies]
+softbuffer = { version = "0.4", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The GTK platform loop (Linux): GTK picks Wayland or X11.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+gdkx11 = "0.19"
+gdkwayland-sys = "0.19"
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+
+[build-dependencies]
+napi-build = "2"
+cc = { version = "1", features = ["parallel"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+# Not part of the rust/ workspace.
+[workspace]

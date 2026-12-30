@@ -1,0 +1,79 @@
+{
+  "name": "react-native-lintel",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json",
+    "./app": "./src/app.js",
+    "./app-thread": "./src/app-thread.js",
+    "./packaging": "./packaging/esbuild.mjs",
+    "./packaging/pack": "./packaging/pack.mjs",
+    "./modules": "./src/modules/index.js",
+    "./modules/*": "./src/modules/*",
+    "./testing": "./src/testing/control.js",
+    "./testing/query": "./src/testing/query.js",
+    "./testing/driver": "./testing/driver.js",
+    "./src/*": "./src/*"
+  },
+  "dependencies": {
+    "@react-native/normalize-colors": "0.85.2",
+    "app-builder-bin": "5.0.0-alpha.12",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.7.3",
+    "postject": "^1.0.0-alpha.6",
+    "react-reconciler": "0.33.0"
+  },
+  "description": "React Native for the desktop, without Chromium: React Native components drawn with Skia, Yoga layout, on Windows, macOS and Linux",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mybigday/lintel.git"
+  },
+  "files": [
+    "src",
+    "!src/**/__tests__",
+    "packaging",
+    "testing",
+    "schema",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./src/index.js",
+  "scripts": {
+    "build:native": "node scripts/build-native.mjs",
+    "build:native:novideo": "node scripts/build-native.mjs --novideo",
+    "prebuilt": "node scripts/prebuilt.mjs"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@electron/notarize": "^2.5.0",
+    "@electron/osx-sign": "^1.3.1",
+    "electron-builder": "^26.0.12",
+    "react": "19.2.3",
+    "react-native-svg": "^15.13.0",
+    "react-native-webrtc": "^124.0.5"
+  },
+  "peerDependenciesMeta": {
+    "@electron/notarize": {
+      "optional": true
+    },
+    "@electron/osx-sign": {
+      "optional": true
+    },
+    "electron-builder": {
+      "optional": true
+    },
+    "react-native-svg": {
+      "optional": true
+    },
+    "react-native-webrtc": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "react": "19.2.3",
+    "react-native": "npm:react-native-tvos@0.85.2-0",
+    "react-native-svg": "^15.13.0"
+  }
+}

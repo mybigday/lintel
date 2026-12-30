@@ -1,0 +1,19 @@
+# Paths that Opengrep skips in the Code Scan workflow (scripts/opengrep-scan.sh).
+# This file replaces the default list of Opengrep, so folders such as test/ are scanned.
+
+# Tests
+__tests__/
+__fixtures__/
+*.test.*
+*.spec.*
+
+# Developer scripts and the example app
+scripts/
+example/
+
+# Dependencies and generated files
+node_modules/
+native/target/
+native/third_party/
+native/lib/
+prebuilt/

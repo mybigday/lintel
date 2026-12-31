@@ -221,6 +221,28 @@ new Function('exports', 'require', 'module', '__filename', '__dirname',
 m.exports.runEntry(${JSON.stringify(name)})`
     : `require(${JSON.stringify(__filename)}).runEntry(${JSON.stringify(name)})`
 
+// The placeholder source of an entry's bytecode: V8 checks only its length. With the entry's
+// line lengths (`lines`, pack.mjs), it has the source's line breaks, so stack traces give the
+// bundle's lines and columns (else every frame is on line 1).
+const placeholder = ({ sourceLength, lines }) => {
+  const text = Buffer.alloc(sourceLength, 0x20)
+  let at = 0
+  let n = 0
+  let scale = 1
+  for (const byte of lines ? Buffer.from(lines, 'base64') : []) {
+    n += (byte & 0x7f) * scale
+    scale *= 0x80
+    if (byte & 0x80) continue
+    at += n
+    if (at >= sourceLength) break
+    text[at] = 0x0a
+    at += 1
+    n = 0
+    scale = 1
+  }
+  return text.toString('latin1')
+}
+
 /** Run the pack entry `name` in this thread, and give its exports. */
 const runEntry = (name) => {
   const { entries, node, read } = open()
@@ -232,7 +254,7 @@ const runEntry = (name) => {
   globalThis.__lintelPack = pack
   globalThis.__lintelAppUrl = appUrl
   globalThis.__lintelEntryUrl = pathToFileURL(filename).href
-  const script = new vm.Script(' '.repeat(entry.sourceLength), {
+  const script = new vm.Script(placeholder(entry), {
     filename,
     cachedData: read(name),
   })

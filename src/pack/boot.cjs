@@ -66,6 +66,14 @@ const addonPath = sea
 // For the host code (the renderer loads the addon by this name).
 process.env.LINTEL_ADDON = addonPath
 
+// The crash monitor of the app (src/crash-reporter.js): this executable, with no app. It writes
+// the minidumps of the app process and ends when the app is gone.
+if (isMainThread && require.main === module && process.env.LINTEL_CRASH_MONITOR) {
+  const { socket, directory, pid } = JSON.parse(process.env.LINTEL_CRASH_MONITOR)
+  createRequire(join(installedDir, 'boot.cjs'))(addonPath).crashMonitorRun(socket, directory, pid)
+  process.exit(0)
+}
+
 const isEntryProcess = isMainThread && Boolean(process.env.LINTEL_PACK_ENTRY)
 if (sea && isEntryProcess) {
   // A fork of the executable: Node gives [exe, exe, <module path>, ...args]. Drop the module

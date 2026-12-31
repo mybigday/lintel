@@ -11,6 +11,7 @@
 
 import { SHARE_ENV } from 'node:worker_threads'
 
+import { recordAppThreadCrash } from './crash-reporter.js'
 import native from './native.js'
 import { startEntryWorker } from './pack/entries.js'
 import { relaunch } from './pack/updater.js'
@@ -46,6 +47,11 @@ export function startApp(entry, { argv = process.argv.slice(2), restartOnCrash =
   const workerData = { relaunch: [...process.execArgv, process.argv[1]] }
   startEntryWorker(entry, { argv, env: SHARE_ENV, workerData })
   const code = native.runPlatform()
-  if (restartOnCrash && native.appThreadCrashed()) restartAfterCrash(argv)
+  if (native.appThreadCrashed()) {
+    recordAppThreadCrash()
+    if (restartOnCrash) restartAfterCrash(argv)
+  }
   process.exit(code)
 }
+
+export { crashReporter } from './crash-reporter.js'

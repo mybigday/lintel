@@ -47,15 +47,37 @@ const require = createRequire(import.meta.url)
 
 // --- Bytecode (§12.4), with this Node: the app must run on the same one ---
 
+// The CommonJS wrapper that an entry's source is compiled in.
+const WRAP_START = '(function (exports, require, module, __filename, __dirname) {'
+
 const COMPILE = `
 const v8 = require('node:v8'), vm = require('node:vm'), fs = require('node:fs')
 v8.setFlagsFromString('--no-lazy')
 v8.setFlagsFromString('--no-flush-bytecode')
 const [file, out] = process.argv.slice(1)
-const source = '(function (exports, require, module, __filename, __dirname) {' + fs.readFileSync(file, 'utf8') + '\\n})'
+const source = ${JSON.stringify(WRAP_START)} + fs.readFileSync(file, 'utf8') + '\\n})'
 fs.writeFileSync(out, new vm.Script(source, { filename: file }).createCachedData())
 process.stdout.write(String(source.length))
 `
+
+// The line lengths of an entry's wrapped source (as COMPILE wraps it; UTF-16 units, LEB128,
+// base64). The loader puts the line breaks back into its placeholder source, so the stack traces
+// of the bytecode give the bundle's lines and columns, and its source maps apply.
+const lineLengths = (file) => {
+  const source = WRAP_START + readFileSync(file, 'utf8') + '\n})'
+  const bytes = []
+  let start = 0
+  for (let end = source.indexOf('\n'); end !== -1; end = source.indexOf('\n', start)) {
+    let n = end - start
+    while (n > 0x7f) {
+      bytes.push((n & 0x7f) | 0x80)
+      n = Math.floor(n / 0x80)
+    }
+    bytes.push(n)
+    start = end + 1
+  }
+  return Buffer.from(bytes).toString('base64')
+}
 
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
@@ -369,7 +391,14 @@ export async function buildPack({
       ? before.sourceLength
       : Number(execFileSync(process.execPath, ['-e', COMPILE, file, cache]))
     const data = reuse ? before.data() : readFileSync(cache)
-    entries[name] = { offset, size: data.length, sourceLength, sha256: sha256(data), sourceSha256 }
+    entries[name] = {
+      offset,
+      size: data.length,
+      sourceLength,
+      lines: lineLengths(file),
+      sha256: sha256(data),
+      sourceSha256,
+    }
     blobs.push(data)
     offset += data.length
     const how = reuse ? 'from --previous' : `${Math.round(performance.now() - t0)} ms`

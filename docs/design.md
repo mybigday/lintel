@@ -658,7 +658,7 @@ The signature is over the SHA-256 of every byte before it. So the addon checks t
   binaries: 'size',         // or 'os-signed' (§12.9)
   base: '<sha256>',         // the native layer's id (§12.10)
   entries: {                // JS entries, as V8 code cache of a CommonJS wrapper
-    'boot.mjs': { offset, size, sourceLength, sha256, sourceSha256 },
+    'boot.mjs': { offset, size, sourceLength, lines, sha256, sourceSha256 },
     'app.mjs': { … },
     'host/modules/rpc-runner.js': { … },
     '<root>/modules/<worker>.js': { … },
@@ -675,6 +675,7 @@ The signature is over the SHA-256 of every byte before it. So the addon checks t
 
 - The build bundles each entry as CommonJS (esbuild, `packOptions`), compiles it with `vm.Script` and `--no-lazy` (every function is compiled, so V8 never needs the source later), and keeps `script.createCachedData()`. It must run on the Node of the release, because V8 rejects a cache from another version or other flags.
 - The loader makes a `vm.Script` with a placeholder source of the same length (V8 checks the length, not the text) and the cached data. If V8 rejects the cache (`cachedDataRejected`), the host stops with an error. It sets `--no-flush-bytecode`, so V8 never drops compiled code that it would have to compile again from the placeholder.
+- Stack traces: the placeholder has the source's line breaks (`lines`: the line lengths, LEB128 in base64), so the frames of the bytecode give the bundle's lines and columns, and a source map of the bundle applies. The bundle's own text does not ship. A pack without `lines` gives every frame on line 1.
 - Effects: `Function.prototype.toString()` returns the placeholder text, so libraries that read function source break. String literals and names stay readable in the bytecode.
 - No top-level `await` in an entry: the wrapper is CommonJS.
 

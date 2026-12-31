@@ -582,7 +582,7 @@ fn start(egl_display: usize) -> Result<(), String> {
             let Some(Ok(loaded)) = LOADED.get() else {
                 unreachable!("loaded")
             };
-            check_sandbox();
+            check_sandbox()?;
             let display = if egl_display != 0 {
                 egl_display as *mut c_void
             } else {
@@ -616,13 +616,15 @@ fn start(egl_display: usize) -> Result<(), String> {
 /// WebKit runs its web processes in a bubblewrap sandbox, and stops the whole process when
 /// bubblewrap cannot start one: where it is missing, or where unprivileged user namespaces are
 /// blocked (Docker, a restrictive AppArmor policy). So try bubblewrap first with the
-/// namespaces WebKit asks for; if it fails, run the web processes without the sandbox, as
-/// WebKitGTK 4.x does by default and as the Electron build runs (`--no-sandbox`).
-/// Before the first web context: WebKit reads the variable when it makes one.
-fn check_sandbox() {
+/// namespaces WebKit asks for. If it fails, WebKit does not start: each view reports the reason
+/// (`onError`) and stays empty, and the app goes on. The sandbox is never turned off here: an
+/// app that accepts web content without it sets WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS itself
+/// (WebKit's own switch), before its first web view.
+fn check_sandbox() -> Result<(), String> {
     const DISABLE: &str = "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS";
     if std::env::var_os(DISABLE).is_some() {
-        return;
+        eprintln!("[lintel] web views: no WebKit sandbox ({DISABLE} is set)");
+        return Ok(());
     }
     let probe = std::process::Command::new("/usr/bin/bwrap")
         .args([
@@ -637,13 +639,16 @@ fn check_sandbox() {
         .stdout(std::process::Stdio::null())
         .output();
     let failure = match probe {
-        Ok(out) if out.status.success() => return,
+        Ok(out) if out.status.success() => return Ok(()),
         Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
         Err(e) => format!("/usr/bin/bwrap: {e}"),
     };
-    eprintln!("[lintel] web views: no WebKit sandbox (bubblewrap cannot run: {failure})");
-    // Set once, on the GTK thread, before WebKit starts its threads.
-    std::env::set_var(DISABLE, "1");
+    let message = format!(
+        "WPE: the WebKit sandbox cannot start (bubblewrap: {failure}). Web views stay empty; \
+         to run them without the sandbox, set {DISABLE}=1 before the first web view"
+    );
+    eprintln!("[lintel] web views: {message}");
+    Err(message)
 }
 
 static CLIENT: ffi::EglClient = ffi::EglClient {

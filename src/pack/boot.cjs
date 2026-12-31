@@ -20,14 +20,15 @@ const {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } = require('node:fs')
-const { createRequire } = require('node:module')
+const { builtinModules, createRequire, registerHooks } = require('node:module')
 const { homedir } = require('node:os')
 const { dirname, join, resolve, sep } = require('node:path')
-const { pathToFileURL } = require('node:url')
+const { fileURLToPath, pathToFileURL } = require('node:url')
 const v8 = require('node:v8')
 const vm = require('node:vm')
 const { isMainThread, Worker } = require('node:worker_threads')
@@ -65,6 +66,38 @@ const addonPath = sea
   : (process.env.LINTEL_ADDON ?? join(installedDir, 'lintel.node'))
 // For the host code (the renderer loads the addon by this name).
 process.env.LINTEL_ADDON = addonPath
+
+// Packages come from the installed app folder only, as in a packaged Electron app (its
+// reset-search-paths). Node looks for a package name in every `node_modules` above the app
+// folder, then in NODE_PATH and the home folder: places that others can write (`/tmp` above a
+// mounted AppImage), where a package the app does not ship would load from. So a package name
+// that code of the app folder asks for, and that resolves outside the folder, is not found.
+// Paths and URLs load as they are: the app names those itself. Once per thread.
+const packageRoots = [installedDir]
+try {
+  const real = realpathSync(installedDir)
+  if (real !== installedDir) packageRoots.push(real)
+} catch {
+  // No app folder: the addon fails to load below, with the reason.
+}
+const inApp = (file) => packageRoots.some((root) => file.startsWith(root + sep))
+const isPackageName = (specifier) =>
+  !/^(\.{0,2}[\\/]|[A-Za-z]:[\\/]|#|[a-z][a-z0-9+.-]+:)/i.test(specifier) &&
+  !builtinModules.includes(specifier)
+registerHooks?.({
+  resolve(specifier, context, nextResolve) {
+    const result = nextResolve(specifier, context)
+    if (!isPackageName(specifier) || !result.url?.startsWith('file:')) return result
+    const parent = context.parentURL
+    if (!parent?.startsWith('file:') || !inApp(fileURLToPath(parent))) return result
+    if (inApp(fileURLToPath(result.url))) return result
+    const error = new Error(
+      `Cannot find module '${specifier}' (it is not in the app; outside it: ${fileURLToPath(result.url)})`,
+    )
+    error.code = 'MODULE_NOT_FOUND'
+    throw error
+  },
+})
 
 // The crash monitor of the app (src/crash-reporter.js): this executable, with no app. It writes
 // the minidumps of the app process and ends when the app is gone.
@@ -229,6 +262,28 @@ new Function('exports', 'require', 'module', '__filename', '__dirname',
 m.exports.runEntry(${JSON.stringify(name)})`
     : `require(${JSON.stringify(__filename)}).runEntry(${JSON.stringify(name)})`
 
+// The placeholder source of an entry's bytecode: V8 checks only its length. With the entry's
+// line lengths (`lines`, pack.mjs), it has the source's line breaks, so stack traces give the
+// bundle's lines and columns (else every frame is on line 1).
+const placeholder = ({ sourceLength, lines }) => {
+  const text = Buffer.alloc(sourceLength, 0x20)
+  let at = 0
+  let n = 0
+  let scale = 1
+  for (const byte of lines ? Buffer.from(lines, 'base64') : []) {
+    n += (byte & 0x7f) * scale
+    scale *= 0x80
+    if (byte & 0x80) continue
+    at += n
+    if (at >= sourceLength) break
+    text[at] = 0x0a
+    at += 1
+    n = 0
+    scale = 1
+  }
+  return text.toString('latin1')
+}
+
 /** Run the pack entry `name` in this thread, and give its exports. */
 const runEntry = (name) => {
   const { entries, node, read } = open()
@@ -240,7 +295,7 @@ const runEntry = (name) => {
   globalThis.__lintelPack = pack
   globalThis.__lintelAppUrl = appUrl
   globalThis.__lintelEntryUrl = pathToFileURL(filename).href
-  const script = new vm.Script(' '.repeat(entry.sourceLength), {
+  const script = new vm.Script(placeholder(entry), {
     filename,
     cachedData: read(name),
   })

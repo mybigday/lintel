@@ -47,15 +47,37 @@ const require = createRequire(import.meta.url)
 
 // --- Bytecode (§12.4), with this Node: the app must run on the same one ---
 
+// The CommonJS wrapper that an entry's source is compiled in.
+const WRAP_START = '(function (exports, require, module, __filename, __dirname) {'
+
 const COMPILE = `
 const v8 = require('node:v8'), vm = require('node:vm'), fs = require('node:fs')
 v8.setFlagsFromString('--no-lazy')
 v8.setFlagsFromString('--no-flush-bytecode')
 const [file, out] = process.argv.slice(1)
-const source = '(function (exports, require, module, __filename, __dirname) {' + fs.readFileSync(file, 'utf8') + '\\n})'
+const source = ${JSON.stringify(WRAP_START)} + fs.readFileSync(file, 'utf8') + '\\n})'
 fs.writeFileSync(out, new vm.Script(source, { filename: file }).createCachedData())
 process.stdout.write(String(source.length))
 `
+
+// The line lengths of an entry's wrapped source (as COMPILE wraps it; UTF-16 units, LEB128,
+// base64). The loader puts the line breaks back into its placeholder source, so the stack traces
+// of the bytecode give the bundle's lines and columns, and its source maps apply.
+const lineLengths = (file) => {
+  const source = WRAP_START + readFileSync(file, 'utf8') + '\n})'
+  const bytes = []
+  let start = 0
+  for (let end = source.indexOf('\n'); end !== -1; end = source.indexOf('\n', start)) {
+    let n = end - start
+    while (n > 0x7f) {
+      bytes.push((n & 0x7f) | 0x80)
+      n = Math.floor(n / 0x80)
+    }
+    bytes.push(n)
+    start = end + 1
+  }
+  return Buffer.from(bytes).toString('base64')
+}
 
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
@@ -215,6 +237,11 @@ const isBase = (name) =>
  *   feed URL), `plist` (more macOS Info.plist entries).
  * @param {string} options.version The app version.
  * @param {boolean} [options.sea] The single executable.
+ * @param {boolean} [options.nodeCliInspect] With `sea`, as Electron's fuse of this name: whether
+ *   the SIGUSR1 signal starts Node's inspector in the running app (a debugger port on
+ *   127.0.0.1, which runs any code in the app). Default true, as in Electron and Node; most
+ *   apps can set it to false for a release. The `--inspect` options never apply in the
+ *   executable, with either value.
  * @param {boolean} [options.osSigned] The release signs the native binaries after this build.
  * @param {boolean} [options.appImage] Linux, with `sea`.
  * @param {boolean} [options.nsis] Windows, with `sea`: the NSIS installer (`product.packageName`
@@ -222,9 +249,9 @@ const isBase = (name) =>
  *   `product.nsisArtifactName` is its file name, with electron-builder's macros).
  * @param {(file: string) => void | Promise<void>} [options.signInstaller] Signs the installer
  *   (NSIS) in place, before the feed takes its hash.
- * @param {boolean} [options.mac] macOS, with `sea`: sign the bundle with the release identity
- *   and notarize it (mac-release.mjs; `product.entitlements`), then the zip (the update
- *   installer) and the disk image, named by `product.macArtifactName` (`${arch}`, `${ext}`).
+ * @param {boolean | MacOptions} [options.mac] macOS, with `sea`: sign the bundle with the
+ *   release identity and notarize it (mac-release.mjs), then the zip (the update installer) and
+ *   the disk image, named by `product.macArtifactName` (`${arch}`, `${ext}`).
  * @param {string} [options.previous] The last release's app.pack, for its bytecode; 'feed': the
  *   one in `product.feed`, checked as the updater checks it.
  * @param {string} [options.feed] Write the update feed into this folder.
@@ -241,6 +268,20 @@ const isBase = (name) =>
  *   `--disable-wasm-trap-handler`.
  * @param {object} [options.modules] The app's own module folders (moduleSourceUrlPlugin):
  *   `roots` (name → folder) and `workers` (the worker files in them, each a pack entry).
+ */
+/**
+ * How the macOS release is signed (buildPack's `mac`), as electron-builder's `mac` settings.
+ *
+ * @typedef {object} MacOptions
+ * @property {string | object | ((defaults: object, context: { file: string, bundleDir: string })
+ *   => object | string)} [entitlements] Default: `defaultEntitlements` of mac-release.mjs (JIT
+ *   and unsigned executable memory, for V8; library validation stays on). The path of a plist
+ *   takes their place; an object goes over them (`false` takes one away); a function is called
+ *   for each signed file with a copy of them, and gives that file's entitlements (an object, or
+ *   the path of a plist). `product.entitlements` (a path) is the older name of the same.
+ * @property {boolean} [hardenedRuntime] Default true.
+ * @property {(file: string, defaults: object) => object} [optionsForFile] The
+ *   `@electron/osx-sign` options of one file, in place of Lintel's `defaults`.
  */
 /**
  * A file that can go into the app (buildPack's `filter`).
@@ -285,6 +326,7 @@ export async function buildPack({
   version,
   sea = false,
   osSigned = sea && process.platform === 'darwin',
+  nodeCliInspect = true,
   appImage: withAppImage = false,
   nsis: withNsis = false,
   signInstaller,
@@ -373,7 +415,14 @@ export async function buildPack({
       ? before.sourceLength
       : Number(execFileSync(process.execPath, ['-e', COMPILE, file, cache]))
     const data = reuse ? before.data() : readFileSync(cache)
-    entries[name] = { offset, size: data.length, sourceLength, sha256: sha256(data), sourceSha256 }
+    entries[name] = {
+      offset,
+      size: data.length,
+      sourceLength,
+      lines: lineLengths(file),
+      sha256: sha256(data),
+      sourceSha256,
+    }
     blobs.push(data)
     offset += data.length
     const how = reuse ? 'from --previous' : `${Math.round(performance.now() - t0)} ms`
@@ -451,7 +500,14 @@ export async function buildPack({
   )
 
   if (sea) {
-    await buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, crashReports })
+    await buildExecutable({
+      buildDir,
+      exePath,
+      bootPath,
+      bootConfigPath,
+      nodeCliInspect,
+      crashReports,
+    })
     if (process.platform === 'darwin') {
       writeFileSync(join(bundleDir, 'Contents/Info.plist'), infoPlist(product, version))
     }
@@ -478,7 +534,12 @@ export async function buildPack({
   let dmg = null
   if (withMac) {
     if (!sea || process.platform !== 'darwin') throw new Error('mac needs sea, on macOS')
-    await signMacBundle({ bundleDir, entitlements: product.entitlements })
+    const macOptions = withMac === true ? {} : withMac
+    await signMacBundle({
+      bundleDir,
+      ...macOptions,
+      entitlements: macOptions.entitlements ?? product.entitlements,
+    })
     await hook('afterSign', { bundleDir })
     const artifact = (ext) =>
       join(
@@ -507,7 +568,14 @@ export async function buildPack({
 
 // --- The single executable (§12.9): this Node with boot.cjs as its main script ---
 
-async function buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, crashReports }) {
+async function buildExecutable({
+  buildDir,
+  exePath,
+  bootPath,
+  bootConfigPath,
+  nodeCliInspect,
+  crashReports,
+}) {
   const seaConfig = join(buildDir, 'sea.json')
   const blob = join(buildDir, 'sea.blob')
   writeFileSync(
@@ -521,9 +589,13 @@ async function buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, cr
       // NODE_OPTIONS and Node's command-line options do not apply: they could load code
       // (--require, --import) or change the V8 flags before the loader runs.
       execArgvExtension: 'none',
-      // With crash reports, V8 checks WebAssembly bounds in the code: else the crash handler
-      // would take its out-of-bounds traps (memory faults) for crashes (src/crash-reporter.js).
-      ...(crashReports && { execArgv: ['--disable-wasm-trap-handler'] }),
+      execArgv: [
+        // Node starts its inspector on SIGUSR1 unless it is told not to (nodeCliInspect).
+        ...(nodeCliInspect ? [] : ['--disable-sigusr1']),
+        // With crash reports, V8 checks WebAssembly bounds in the code: else the crash handler
+        // would take its out-of-bounds traps (memory faults) for crashes (src/crash-reporter.js).
+        ...(crashReports ? ['--disable-wasm-trap-handler'] : []),
+      ],
     }),
   )
   execFileSync(process.execPath, ['--experimental-sea-config', seaConfig], { stdio: 'inherit' })

@@ -20,14 +20,15 @@ const {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } = require('node:fs')
-const { createRequire } = require('node:module')
+const { builtinModules, createRequire, registerHooks } = require('node:module')
 const { homedir } = require('node:os')
 const { dirname, join, resolve, sep } = require('node:path')
-const { pathToFileURL } = require('node:url')
+const { fileURLToPath, pathToFileURL } = require('node:url')
 const v8 = require('node:v8')
 const vm = require('node:vm')
 const { isMainThread, Worker } = require('node:worker_threads')
@@ -65,6 +66,38 @@ const addonPath = sea
   : (process.env.LINTEL_ADDON ?? join(installedDir, 'lintel.node'))
 // For the host code (the renderer loads the addon by this name).
 process.env.LINTEL_ADDON = addonPath
+
+// Packages come from the installed app folder only, as in a packaged Electron app (its
+// reset-search-paths). Node looks for a package name in every `node_modules` above the app
+// folder, then in NODE_PATH and the home folder: places that others can write (`/tmp` above a
+// mounted AppImage), where a package the app does not ship would load from. So a package name
+// that code of the app folder asks for, and that resolves outside the folder, is not found.
+// Paths and URLs load as they are: the app names those itself. Once per thread.
+const packageRoots = [installedDir]
+try {
+  const real = realpathSync(installedDir)
+  if (real !== installedDir) packageRoots.push(real)
+} catch {
+  // No app folder: the addon fails to load below, with the reason.
+}
+const inApp = (file) => packageRoots.some((root) => file.startsWith(root + sep))
+const isPackageName = (specifier) =>
+  !/^(\.{0,2}[\\/]|[A-Za-z]:[\\/]|#|[a-z][a-z0-9+.-]+:)/i.test(specifier) &&
+  !builtinModules.includes(specifier)
+registerHooks?.({
+  resolve(specifier, context, nextResolve) {
+    const result = nextResolve(specifier, context)
+    if (!isPackageName(specifier) || !result.url?.startsWith('file:')) return result
+    const parent = context.parentURL
+    if (!parent?.startsWith('file:') || !inApp(fileURLToPath(parent))) return result
+    if (inApp(fileURLToPath(result.url))) return result
+    const error = new Error(
+      `Cannot find module '${specifier}' (it is not in the app; outside it: ${fileURLToPath(result.url)})`,
+    )
+    error.code = 'MODULE_NOT_FOUND'
+    throw error
+  },
+})
 
 const isEntryProcess = isMainThread && Boolean(process.env.LINTEL_PACK_ENTRY)
 if (sea && isEntryProcess) {

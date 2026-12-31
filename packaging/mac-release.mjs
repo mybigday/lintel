@@ -95,31 +95,116 @@ function developerId(keychain) {
 }
 
 /**
- * Sign and notarize `bundleDir` when the release identity is set. Returns whether it signed.
- * @param {{ bundleDir: string, entitlements: string }} options
+ * The entitlements a bundle is signed with when the app gives none: what Node's V8 needs under
+ * the hardened runtime, and nothing more. Library validation stays on: the release signs every
+ * binary of the bundle with its own identity, so they all load, and a library that someone else
+ * signed (or no one) does not. An app that loads such a library at run time (a plugin from
+ * outside the bundle) adds `com.apple.security.cs.disable-library-validation` itself, and an
+ * app that uses the camera, the microphone or other protected resources adds theirs
+ * (`mac.entitlements`).
  */
-export async function signMacBundle({ bundleDir, entitlements }) {
+export const defaultEntitlements = Object.freeze({
+  'com.apple.security.cs.allow-jit': true,
+  'com.apple.security.cs.allow-unsigned-executable-memory': true,
+})
+
+const xml = (text) =>
+  String(text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+
+const plistValue = (value) => {
+  if (value === true || value === false) return value ? '<true/>' : '<false/>'
+  if (typeof value === 'number') return `<integer>${Math.trunc(value)}</integer>`
+  if (Array.isArray(value)) return `<array>${value.map(plistValue).join('')}</array>`
+  return `<string>${xml(value)}</string>`
+}
+
+/** The entitlements plist of `entries` (booleans, strings, numbers, lists of them). */
+export const entitlementsPlist = (entries) =>
+  `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+${Object.entries(entries)
+  .map(([key, value]) => `    <key>${xml(key)}</key>${plistValue(value)}\n`)
+  .join('')}  </dict>
+</plist>
+`
+
+/**
+ * The entitlements of one file as an object, or the path of a plist. `setting` (buildPack's
+ * `mac.entitlements`): nothing (the defaults), the path of a plist (used as it is), an object
+ * (over the defaults; `false` or `null` takes a default away) or a function
+ * `(defaults, { file, bundleDir }) => object | path`, called for each file that is signed.
+ */
+export const resolveEntitlements = (setting, context) => {
+  const value =
+    typeof setting === 'function' ? setting({ ...defaultEntitlements }, context) : setting
+  if (typeof value === 'string') return value
+  if (typeof setting === 'function' && value) return value
+  return Object.fromEntries(
+    Object.entries({ ...defaultEntitlements, ...value }).filter(([, v]) => v !== false && v != null),
+  )
+}
+
+/**
+ * Sign and notarize `bundleDir` when the release identity is set. Returns whether it signed.
+ *
+ * @param {object} options
+ * @param {string} options.bundleDir
+ * @param {string | object | Function} [options.entitlements] See resolveEntitlements.
+ * @param {boolean} [options.hardenedRuntime] Default true (notarization needs it).
+ * @param {(file: string, defaults: object) => object} [options.optionsForFile] The
+ *   `@electron/osx-sign` options of one file, in place of Lintel's (`defaults`: `hardenedRuntime`
+ *   and `entitlements`, the path of that file's plist).
+ */
+export async function signMacBundle({
+  bundleDir,
+  entitlements,
+  hardenedRuntime = true,
+  optionsForFile,
+}) {
   if (!process.env.CSC_LINK) {
     console.warn('CSC_LINK is not set: the bundle keeps its ad-hoc signature')
     return false
   }
   const { signAsync } = require('@electron/osx-sign')
-  await withKeychain(async (keychain) => {
-    const identity = developerId(keychain)
-    console.log(`signing ${basename(bundleDir)} as ${identity}`)
-    // Every binary file under Contents, deepest first, then the bundle (osx-sign does not need
-    // an Electron bundle). The same entitlements for each: Node's V8 needs JIT and unsigned
-    // executable memory, npm addons of other teams need library validation off.
-    await signAsync({
-      app: bundleDir,
-      identity,
-      keychain,
-      platform: 'darwin',
-      preAutoEntitlements: false,
-      // A secure timestamp (codesign's default server), which notarization needs.
-      optionsForFile: () => ({ hardenedRuntime: true, entitlements }),
+  const plistDir = mkdtempSync(join(tmpdir(), 'lintel-entitlements-'))
+  // One plist file per set of entitlements (most apps have one set for every file).
+  const plists = new Map()
+  const plistOf = (file) => {
+    const value = resolveEntitlements(entitlements, { file, bundleDir })
+    if (typeof value === 'string') return value
+    const text = entitlementsPlist(value)
+    if (!plists.has(text)) {
+      const path = join(plistDir, `entitlements-${plists.size}.plist`)
+      writeFileSync(path, text)
+      plists.set(text, path)
+      console.log(`entitlements: ${Object.keys(value).join(', ') || 'none'}`)
+    }
+    return plists.get(text)
+  }
+  try {
+    await withKeychain(async (keychain) => {
+      const identity = developerId(keychain)
+      console.log(`signing ${basename(bundleDir)} as ${identity}`)
+      // Every binary file under Contents, deepest first, then the bundle (osx-sign does not
+      // need an Electron bundle).
+      await signAsync({
+        app: bundleDir,
+        identity,
+        keychain,
+        platform: 'darwin',
+        preAutoEntitlements: false,
+        // A secure timestamp (codesign's default server), which notarization needs.
+        optionsForFile: (file) => {
+          const defaults = { hardenedRuntime, entitlements: plistOf(file) }
+          return optionsForFile ? optionsForFile(file, defaults) : defaults
+        },
+      })
     })
-  })
+  } finally {
+    rmSync(plistDir, { recursive: true, force: true })
+  }
   run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', bundleDir], {
     stdio: 'inherit',
   })

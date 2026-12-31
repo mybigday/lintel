@@ -215,6 +215,11 @@ const isBase = (name) =>
  *   feed URL), `plist` (more macOS Info.plist entries).
  * @param {string} options.version The app version.
  * @param {boolean} [options.sea] The single executable.
+ * @param {boolean} [options.nodeCliInspect] With `sea`, as Electron's fuse of this name: whether
+ *   the SIGUSR1 signal starts Node's inspector in the running app (a debugger port on
+ *   127.0.0.1, which runs any code in the app). Default true, as in Electron and Node; most
+ *   apps can set it to false for a release. The `--inspect` options never apply in the
+ *   executable, with either value.
  * @param {boolean} [options.osSigned] The release signs the native binaries after this build.
  * @param {boolean} [options.appImage] Linux, with `sea`.
  * @param {boolean} [options.nsis] Windows, with `sea`: the NSIS installer (`product.packageName`
@@ -222,9 +227,9 @@ const isBase = (name) =>
  *   `product.nsisArtifactName` is its file name, with electron-builder's macros).
  * @param {(file: string) => void | Promise<void>} [options.signInstaller] Signs the installer
  *   (NSIS) in place, before the feed takes its hash.
- * @param {boolean} [options.mac] macOS, with `sea`: sign the bundle with the release identity
- *   and notarize it (mac-release.mjs; `product.entitlements`), then the zip (the update
- *   installer) and the disk image, named by `product.macArtifactName` (`${arch}`, `${ext}`).
+ * @param {boolean | MacOptions} [options.mac] macOS, with `sea`: sign the bundle with the
+ *   release identity and notarize it (mac-release.mjs), then the zip (the update installer) and
+ *   the disk image, named by `product.macArtifactName` (`${arch}`, `${ext}`).
  * @param {string} [options.previous] The last release's app.pack, for its bytecode; 'feed': the
  *   one in `product.feed`, checked as the updater checks it.
  * @param {string} [options.feed] Write the update feed into this folder.
@@ -238,6 +243,20 @@ const isBase = (name) =>
  * @param {PackHooks} [options.hooks] Calls at each stage of the build, as electron-builder's.
  * @param {object} [options.modules] The app's own module folders (moduleSourceUrlPlugin):
  *   `roots` (name → folder) and `workers` (the worker files in them, each a pack entry).
+ */
+/**
+ * How the macOS release is signed (buildPack's `mac`), as electron-builder's `mac` settings.
+ *
+ * @typedef {object} MacOptions
+ * @property {string | object | ((defaults: object, context: { file: string, bundleDir: string })
+ *   => object | string)} [entitlements] Default: `defaultEntitlements` of mac-release.mjs (JIT
+ *   and unsigned executable memory, for V8; library validation stays on). The path of a plist
+ *   takes their place; an object goes over them (`false` takes one away); a function is called
+ *   for each signed file with a copy of them, and gives that file's entitlements (an object, or
+ *   the path of a plist). `product.entitlements` (a path) is the older name of the same.
+ * @property {boolean} [hardenedRuntime] Default true.
+ * @property {(file: string, defaults: object) => object} [optionsForFile] The
+ *   `@electron/osx-sign` options of one file, in place of Lintel's `defaults`.
  */
 /**
  * A file that can go into the app (buildPack's `filter`).
@@ -282,6 +301,7 @@ export async function buildPack({
   version,
   sea = false,
   osSigned = sea && process.platform === 'darwin',
+  nodeCliInspect = true,
   appImage: withAppImage = false,
   nsis: withNsis = false,
   signInstaller,
@@ -447,7 +467,7 @@ export async function buildPack({
   )
 
   if (sea) {
-    await buildExecutable({ buildDir, exePath, bootPath, bootConfigPath })
+    await buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, nodeCliInspect })
     if (process.platform === 'darwin') {
       writeFileSync(join(bundleDir, 'Contents/Info.plist'), infoPlist(product, version))
     }
@@ -474,7 +494,12 @@ export async function buildPack({
   let dmg = null
   if (withMac) {
     if (!sea || process.platform !== 'darwin') throw new Error('mac needs sea, on macOS')
-    await signMacBundle({ bundleDir, entitlements: product.entitlements })
+    const macOptions = withMac === true ? {} : withMac
+    await signMacBundle({
+      bundleDir,
+      ...macOptions,
+      entitlements: macOptions.entitlements ?? product.entitlements,
+    })
     await hook('afterSign', { bundleDir })
     const artifact = (ext) =>
       join(
@@ -503,7 +528,7 @@ export async function buildPack({
 
 // --- The single executable (§12.9): this Node with boot.cjs as its main script ---
 
-async function buildExecutable({ buildDir, exePath, bootPath, bootConfigPath }) {
+async function buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, nodeCliInspect }) {
   const seaConfig = join(buildDir, 'sea.json')
   const blob = join(buildDir, 'sea.blob')
   writeFileSync(
@@ -517,6 +542,8 @@ async function buildExecutable({ buildDir, exePath, bootPath, bootConfigPath }) 
       // NODE_OPTIONS and Node's command-line options do not apply: they could load code
       // (--require, --import) or change the V8 flags before the loader runs.
       execArgvExtension: 'none',
+      // Node starts its inspector on SIGUSR1 unless it is told not to (nodeCliInspect).
+      execArgv: nodeCliInspect ? [] : ['--disable-sigusr1'],
     }),
   )
   execFileSync(process.execPath, ['--experimental-sea-config', seaConfig], { stdio: 'inherit' })

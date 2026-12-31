@@ -56,6 +56,9 @@ base64 = { version = "0.23", optional = true }
 # Camera barcode reading (ZXing port, pure Rust, so the same on every OS). No image crate.
 rxing = { version = "0.9", default-features = false, features = ["decoders", "multi_barcode_readers", "full_barcode_format_support", "encoding_rs"], optional = true }
 serialport = { version = "4.10.1", default-features = false }
+# Native crash reports (src/crash.rs): a handler in the app, minidumps written by a monitor process.
+crash-handler = "0.8"
+minidumper = "0.11"
 
 # The web views on Windows and macOS (Linux loads its engine itself: src/webview.rs).
 [target.'cfg(not(target_os = "linux"))'.dependencies]

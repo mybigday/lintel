@@ -263,6 +263,9 @@ const isBase = (name) =>
  *   to keep Lintel's choice. Every file of the app folder is in the pack's index, so a file
  *   that is not wanted must stay out of the folder (or be deleted in `afterAppFolder`).
  * @param {PackHooks} [options.hooks] Calls at each stage of the build, as electron-builder's.
+ * @param {boolean} [options.crashReports] The app writes crash reports (`crashReporter` of
+ *   `react-native-lintel/app`): the single executable starts Node with
+ *   `--disable-wasm-trap-handler`.
  * @param {object} [options.modules] The app's own module folders (moduleSourceUrlPlugin):
  *   `roots` (name → folder) and `workers` (the worker files in them, each a pack entry).
  */
@@ -334,6 +337,7 @@ export async function buildPack({
   externals: appExternals = [],
   filter,
   hooks = {},
+  crashReports = false,
   modules = {},
 }) {
   const bundleDir = join(outDir, `${product.name}.app`)
@@ -496,7 +500,14 @@ export async function buildPack({
   )
 
   if (sea) {
-    await buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, nodeCliInspect })
+    await buildExecutable({
+      buildDir,
+      exePath,
+      bootPath,
+      bootConfigPath,
+      nodeCliInspect,
+      crashReports,
+    })
     if (process.platform === 'darwin') {
       writeFileSync(join(bundleDir, 'Contents/Info.plist'), infoPlist(product, version))
     }
@@ -557,7 +568,14 @@ export async function buildPack({
 
 // --- The single executable (§12.9): this Node with boot.cjs as its main script ---
 
-async function buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, nodeCliInspect }) {
+async function buildExecutable({
+  buildDir,
+  exePath,
+  bootPath,
+  bootConfigPath,
+  nodeCliInspect,
+  crashReports,
+}) {
   const seaConfig = join(buildDir, 'sea.json')
   const blob = join(buildDir, 'sea.blob')
   writeFileSync(
@@ -571,8 +589,13 @@ async function buildExecutable({ buildDir, exePath, bootPath, bootConfigPath, no
       // NODE_OPTIONS and Node's command-line options do not apply: they could load code
       // (--require, --import) or change the V8 flags before the loader runs.
       execArgvExtension: 'none',
-      // Node starts its inspector on SIGUSR1 unless it is told not to (nodeCliInspect).
-      execArgv: nodeCliInspect ? [] : ['--disable-sigusr1'],
+      execArgv: [
+        // Node starts its inspector on SIGUSR1 unless it is told not to (nodeCliInspect).
+        ...(nodeCliInspect ? [] : ['--disable-sigusr1']),
+        // With crash reports, V8 checks WebAssembly bounds in the code: else the crash handler
+        // would take its out-of-bounds traps (memory faults) for crashes (src/crash-reporter.js).
+        ...(crashReports ? ['--disable-wasm-trap-handler'] : []),
+      ],
     }),
   )
   execFileSync(process.execPath, ['--experimental-sea-config', seaConfig], { stdio: 'inherit' })

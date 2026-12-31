@@ -4,6 +4,7 @@ mod anim;
 #[cfg(feature = "video")]
 mod camera;
 mod clipboard;
+mod crash;
 mod dialog;
 mod image;
 mod lottie;

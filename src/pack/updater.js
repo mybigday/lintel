@@ -28,7 +28,9 @@ const packOf = () => {
   return pack?.updatesDir ? pack : null
 }
 
-const platformFeed = (feedUrl) => new URL(`${process.platform}-${process.arch}/`, feedUrl)
+// The feed's URL with or without the last slash, as in packaging/pack.mjs
+const platformFeed = (feedUrl) =>
+  new URL(`${process.platform}-${process.arch}/`, String(feedUrl).replace(/\/?$/, '/'))
 const versionUrl = (feedUrl, version) =>
   new URL(`${encodeURIComponent(version)}/`, platformFeed(feedUrl))
 

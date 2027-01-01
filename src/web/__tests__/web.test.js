@@ -10,6 +10,7 @@ import { dispatchEvents } from '../../renderer/events.js'
 import { EV } from '../../schema.js'
 import { FileSystemDirectoryHandle, getPathForFile } from '../file-system.js'
 import { AudioData } from '../media-stream-track-processor.js'
+import { permissions } from '../permissions.js'
 import { installWindowEvents } from '../window-events.js'
 
 describe('File System Access handles', () => {
@@ -59,6 +60,18 @@ test('window keydown and keyup are KeyboardEvents', () => {
     ['keydown', 'Shift', 'ShiftLeft', 16, true, true, 1],
     ['keyup', 'Shift', false],
   ])
+})
+
+test('navigator.permissions: camera and microphone only', async () => {
+  for (const name of ['camera', 'microphone']) {
+    const status = await permissions.query({ name })
+    expect(['granted', 'denied', 'prompt']).toContain(status.state)
+    // Only macOS can show a prompt; the test must not.
+    if (process.platform === 'darwin') continue
+    expect((await permissions.request({ name })).state).toBe('granted')
+  }
+  await expect(permissions.query({ name: 'geolocation' })).rejects.toBeInstanceOf(TypeError)
+  await expect(permissions.request()).rejects.toBeInstanceOf(TypeError)
 })
 
 test('AudioData copies to the web formats', () => {

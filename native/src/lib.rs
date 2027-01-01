@@ -12,6 +12,7 @@ mod lottie_changes;
 mod os;
 mod pack;
 mod paint;
+mod permissions;
 mod platform;
 mod render;
 #[cfg(feature = "rive")]
@@ -947,6 +948,30 @@ pub fn show_open_dialog(
             .collect(),
     });
     napi::bindgen_prelude::AsyncTask::new(OpenDialogTask(Some(o)))
+}
+
+fn media_of(name: &str) -> Result<permissions::Media> {
+    permissions::Media::from_name(name)
+        .ok_or_else(|| Error::from_reason(format!("no such media permission: {name}")))
+}
+
+/// The system's permission for the `camera` or the `microphone`: granted, denied or prompt.
+#[napi]
+pub fn media_permission(name: String) -> Result<&'static str> {
+    Ok(permissions::state(media_of(&name)?))
+}
+
+/// Ask the user for the `camera` or the `microphone`, if the system did not ask before (a Promise
+/// of whether it is granted).
+#[napi]
+pub fn request_media_permission(
+    env: &napi::Env,
+    name: String,
+) -> Result<napi::bindgen_prelude::Object<'_>> {
+    let media = media_of(&name)?;
+    let (deferred, promise) = env.create_deferred()?;
+    permissions::request(media, move |granted| deferred.resolve(move |_| Ok(granted)));
+    Ok(promise)
 }
 
 /// Show the window (also when minimized) and bring it to the front.

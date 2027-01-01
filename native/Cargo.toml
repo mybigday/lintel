@@ -69,6 +69,12 @@ wry = { version = "0.58", default-features = false, features = ["os-webview"], o
 [target.'cfg(windows)'.dependencies]
 softbuffer = { version = "0.4", default-features = false }
 
+# Camera and microphone permission (src/permissions.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

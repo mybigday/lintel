@@ -2409,6 +2409,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "base64",
+ "block2 0.6.2",
  "cc",
  "crash-handler",
  "crossbeam-channel",
@@ -2429,6 +2430,8 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "raw-window-handle",
  "rfd",
  "rxing",

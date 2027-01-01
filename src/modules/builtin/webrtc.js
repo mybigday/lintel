@@ -366,9 +366,8 @@ export function createWebRTCModule({ rtc = native } = {}) {
       }
 
       return {
-        // Permissions: the desktop has no prompt (as Electron grants media to the app).
-        checkPermission: async () => 'granted',
-        requestPermission: async () => true,
+        checkPermission: async (name) => native.mediaPermission(name),
+        requestPermission: (name) => native.requestMediaPermission(name),
 
         getUserMedia(constraints, success, failure) {
           let list
